@@ -110,12 +110,12 @@ function sheet(name) {
 function rows(name) {
   const values = sheet(name).getDataRange().getValues();
   const headers = values.shift();
-  const tz = Session.getScriptTimeZone();
+  const tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
   return values.map(r => {
     const o = {};
     headers.forEach((h, i) => {
       const v = r[i];
-      o[h] = v instanceof Date
+      o[h] = Object.prototype.toString.call(v) === '[object Date]'
         ? (h === 'date' ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : v.toISOString())
         : v;
     });

@@ -11,6 +11,14 @@ const cfg = {
 const pad = n => String(n).padStart(2, '0');
 const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parseDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+// The Sheet may hand back a date as 'YYYY-MM-DD', a full timestamp, or a serial number.
+// Normalise everything to 'YYYY-MM-DD' in the user's local time.
+function normDate(v) {
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const d = typeof v === 'number' ? new Date(Date.UTC(1899, 11, 30) + v * 864e5) : new Date(v);
+  return isNaN(d) ? String(v) : isoDate(typeof v === 'number' ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : d);
+}
+const normExpense = x => ({ ...x, date: normDate(x.date) });
 const fmtAmt = n => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtDay = s => parseDate(s).toLocaleDateString(undefined, { day: '2-digit', month: 'short' });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -132,7 +140,7 @@ async function load() {
   await run(null, async () => {
     const d = await api('list');
     state.categories = d.categories;
-    state.expenses = d.expenses;
+    state.expenses = d.expenses.map(normExpense);
     render();
   });
 }
@@ -143,7 +151,7 @@ $('addForm').addEventListener('submit', e => {
   const data = { date: $('fDate').value, categoryId: $('fCat').value, amount: $('fAmt').value, note: $('fNote').value };
   run(btn, async () => {
     const { expense } = await api('addExpense', data);
-    state.expenses.push(expense);
+    state.expenses.push(normExpense(expense));
     $('fAmt').value = '';
     $('fNote').value = '';
     render();
@@ -208,7 +216,7 @@ $('setForm').addEventListener('submit', e => {
     localStorage.setItem('apiUrl', url);
     localStorage.setItem('apiToken', token);
     state.categories = d.categories;
-    state.expenses = d.expenses;
+    state.expenses = d.expenses.map(normExpense);
     render();
   }, '✓ Connected');
 });
