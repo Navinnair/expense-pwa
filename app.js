@@ -53,6 +53,14 @@ function show(id) {
 }
 
 // ---------- rendering ----------
+// Stable colour per category, derived from its id (same on every device).
+function catColor(id) {
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `hsl(${h % 360}, 65%, 45%)`;
+}
+const dot = id => `<span class="dot" style="background:${catColor(id)}"></span>`;
+
 function catName(id) {
   const c = state.categories.find(c => c.id === id);
   return c ? c.name : '(deleted)';
@@ -73,7 +81,7 @@ function render() {
     : '<option value="">Add a category first</option>';
 
   $('catList').innerHTML = cats.map(c =>
-    `<div class="item">${esc(c.name)}<button class="del" data-cat="${esc(c.id)}" aria-label="Delete">🗑</button></div>`
+    `<div class="item"><span>${dot(c.id)}${esc(c.name)}</span><button class="del" data-cat="${esc(c.id)}" aria-label="Delete">🗑</button></div>`
   ).join('') || '<div class="item sub">No categories yet</div>';
 
   const [s, e] = rangeDates();
@@ -90,13 +98,32 @@ function render() {
   inRange.forEach(x => { byCat[x.categoryId] = (byCat[x.categoryId] || 0) + Number(x.amount); });
   $('bars').innerHTML = Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([id, amt]) => {
     const pct = Math.round(amt / total * 100);
-    return `<div class="bar"><div class="top"><span>${esc(catName(id))}</span><span>${fmtAmt(amt)} <span class="sub">${pct}%</span></span></div><div class="track"><div class="fill" style="width:${pct}%"></div></div></div>`;
+    return `<div class="bar"><div class="top"><span>${dot(id)}${esc(catName(id))}</span><span>${fmtAmt(amt)} <span class="sub">${pct}%</span></span></div><div class="track"><div class="fill" style="width:${pct}%;background:${catColor(id)}"></div></div></div>`;
   }).join('');
 
   $('expList').innerHTML = inRange.map(x =>
-    `<div class="item"><div>${fmtDay(x.date)} · ${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
+    `<div class="item"><div>${dot(x.categoryId)}${fmtDay(x.date)} · ${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
     `<div>${fmtAmt(x.amount)} <button class="del" data-exp="${esc(x.id)}" aria-label="Delete">🗑</button></div></div>`
   ).join('') || '<div class="item sub">No expenses in this range</div>';
+
+  renderDay();
+}
+
+// Expenses for the date picked on the Add screen.
+function renderDay() {
+  const day = $('fDate').value;
+  if (!day) return;
+  const label = parseDate(day).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+  $('dayTitle').textContent = day === isoDate(new Date()) ? `Today · ${label}` : label;
+
+  const items = state.expenses
+    .filter(x => x.date === day)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  $('dayTotal').textContent = items.length ? fmtAmt(items.reduce((t, x) => t + Number(x.amount), 0)) : '';
+  $('dayList').innerHTML = items.map(x =>
+    `<div class="item"><div>${dot(x.categoryId)}${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
+    `<div>${fmtAmt(x.amount)} <button class="del" data-exp="${esc(x.id)}" aria-label="Delete">🗑</button></div></div>`
+  ).join('') || '<div class="item sub">Nothing added on this day yet</div>';
 }
 
 // ---------- actions ----------
@@ -137,6 +164,7 @@ $('catForm').addEventListener('submit', e => {
 $('catList').addEventListener('click', e => {
   const id = e.target.dataset.cat;
   if (!id) return;
+  if (!confirm(`Delete category "${catName(id)}"?`)) return;
   run(e.target, async () => {
     await api('deleteCategory', { id });
     state.categories = state.categories.filter(c => c.id !== id);
@@ -144,15 +172,21 @@ $('catList').addEventListener('click', e => {
   }, '✓ Category deleted');
 });
 
-$('expList').addEventListener('click', e => {
+function onDeleteExpense(e) {
   const id = e.target.dataset.exp;
   if (!id) return;
+  const x = state.expenses.find(x => x.id === id);
+  const what = `${fmtDay(x.date)} · ${catName(x.categoryId)} · ${fmtAmt(x.amount)}${x.note ? ` (${x.note})` : ''}`;
+  if (!confirm(`Delete this expense?\n\n${what}`)) return;
   run(e.target, async () => {
     await api('deleteExpense', { id });
     state.expenses = state.expenses.filter(x => x.id !== id);
     render();
   }, '✓ Expense deleted');
-});
+}
+$('expList').addEventListener('click', onDeleteExpense);
+$('dayList').addEventListener('click', onDeleteExpense);
+$('fDate').addEventListener('change', renderDay);
 
 $('chips').addEventListener('click', e => {
   const r = e.target.dataset.r;
