@@ -1,5 +1,5 @@
 // Caches the app shell only. API calls (POST to Apps Script) always hit the network.
-const CACHE = 'expenses-v6';
+const CACHE = 'expenses-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

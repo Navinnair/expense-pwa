@@ -1,7 +1,35 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const state = { categories: [], expenses: [], range: 'this' };
+const state = { categories: [], expenses: [], range: 'this', loaded: false };
+
+// Last data from the Sheet, kept in the browser so the app opens instantly.
+function saveCache() {
+  const clean = arr => arr.filter(x => !x.pending);
+  localStorage.setItem('cache', JSON.stringify({ categories: clean(state.categories), expenses: clean(state.expenses) }));
+}
+function loadCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem('cache'));
+    if (c) { state.categories = c.categories; state.expenses = c.expenses; state.loaded = true; }
+  } catch { /* ignore broken cache */ }
+}
+
+// Writes run one at a time in the background. The screen updates first (optimistic),
+// and is rolled back if the Sheet call fails.
+let queue = Promise.resolve();
+let pending = 0;
+const idMap = {}; // temp category id -> real id, for expenses added before the category saved
+const tmpId = () => 'tmp-' + Math.random().toString(36).slice(2);
+function sync() { $('sync').hidden = pending === 0 && !state.refreshing; }
+function enqueue(task, rollback) {
+  pending++; sync();
+  queue = queue.then(task).catch(err => {
+    rollback();
+    status(err.message || 'Could not reach the Sheet', true);
+    render();
+  }).finally(() => { pending--; saveCache(); sync(); });
+}
 const cfg = {
   get url() { return localStorage.getItem('apiUrl') || ''; },
   get token() { return localStorage.getItem('apiToken') || ''; },
@@ -67,6 +95,10 @@ function catColor(id) {
   for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return `hsl(${h % 360}, 65%, 45%)`;
 }
+// Items still saving get a "saving…" label instead of a delete button.
+const delBtn = (kind, x) => x.pending
+  ? '<span class="sub">saving…</span>'
+  : `<button class="del" data-${kind}="${esc(x.id)}" aria-label="Delete">🗑</button>`;
 const dot = id => `<span class="dot" style="background:${catColor(id)}"></span>`;
 
 function catName(id) {
@@ -81,15 +113,25 @@ function rangeDates() {
   return [parseDate($('rFrom').value), parseDate($('rTo').value)];
 }
 
+const skeleton = n => Array.from({ length: n }, () => '<div class="item"><span class="skel"></span><span class="skel short"></span></div>').join('');
+
 function render() {
+  if (!state.loaded) {
+    ['catList', 'expList', 'dayList'].forEach(id => { $(id).innerHTML = skeleton(3); });
+    $('fCat').innerHTML = '<option value="">Loading…</option>';
+    return;
+  }
   const cats = [...state.categories].sort((a, b) => a.name.localeCompare(b.name));
 
+  const picked = $('fCat').value; // keep the user's choice across re-renders
   $('fCat').innerHTML = cats.length
     ? cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')
     : '<option value="">Add a category first</option>';
+  const realId = idMap[picked] || picked; // temp category may have just got its real id
+  if (cats.some(c => c.id === realId)) $('fCat').value = realId;
 
   $('catList').innerHTML = cats.map(c =>
-    `<div class="item"><span>${dot(c.id)}${esc(c.name)}</span><button class="del" data-cat="${esc(c.id)}" aria-label="Delete">🗑</button></div>`
+    `<div class="item${c.pending ? ' pending' : ''}"><span>${dot(c.id)}${esc(c.name)}</span>${delBtn('cat', c)}</div>`
   ).join('') || '<div class="item sub">No categories yet</div>';
 
   const [s, e] = rangeDates();
@@ -110,8 +152,8 @@ function render() {
   }).join('');
 
   $('expList').innerHTML = inRange.map(x =>
-    `<div class="item"><div>${dot(x.categoryId)}${fmtDay(x.date)} · ${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
-    `<div>${fmtAmt(x.amount)} <button class="del" data-exp="${esc(x.id)}" aria-label="Delete">🗑</button></div></div>`
+    `<div class="item${x.pending ? ' pending' : ''}"><div>${dot(x.categoryId)}${fmtDay(x.date)} · ${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
+    `<div>${fmtAmt(x.amount)} ${delBtn('exp', x)}</div></div>`
   ).join('') || '<div class="item sub">No expenses in this range</div>';
 
   renderDay();
@@ -120,7 +162,7 @@ function render() {
 // Expenses for the date picked on the Add screen.
 function renderDay() {
   const day = $('fDate').value;
-  if (!day) return;
+  if (!day || !state.loaded) return;
   const label = parseDate(day).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
   $('dayTitle').textContent = day === isoDate(new Date()) ? `Today · ${label}` : label;
 
@@ -129,55 +171,84 @@ function renderDay() {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   $('dayTotal').textContent = items.length ? fmtAmt(items.reduce((t, x) => t + Number(x.amount), 0)) : '';
   $('dayList').innerHTML = items.map(x =>
-    `<div class="item"><div>${dot(x.categoryId)}${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
-    `<div>${fmtAmt(x.amount)} <button class="del" data-exp="${esc(x.id)}" aria-label="Delete">🗑</button></div></div>`
+    `<div class="item${x.pending ? ' pending' : ''}"><div>${dot(x.categoryId)}${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
+    `<div>${fmtAmt(x.amount)} ${delBtn('exp', x)}</div></div>`
   ).join('') || '<div class="item sub">Nothing added on this day yet</div>';
 }
 
 // ---------- actions ----------
+function setData(d) {
+  state.categories = d.categories;
+  state.expenses = d.expenses.map(normExpense);
+  state.loaded = true;
+  saveCache();
+}
+
+// Shows cached data at once, then refreshes from the Sheet in the background.
 async function load() {
   if (!cfg.url || !cfg.token) { show('settings'); return; }
-  await run(null, async () => {
+  state.refreshing = true;
+  sync();
+  try {
     const d = await api('list');
-    state.categories = d.categories;
-    state.expenses = d.expenses.map(normExpense);
-    render();
-  });
+    if (pending === 0) { setData(d); render(); } // don't overwrite unsaved local changes
+  } catch (err) {
+    status(err.message || 'Could not reach the Sheet', true);
+  } finally {
+    if (!state.loaded) { state.loaded = true; render(); }
+    state.refreshing = false;
+    sync();
+  }
 }
 
 $('addForm').addEventListener('submit', e => {
   e.preventDefault();
-  const btn = e.submitter;
   const data = { date: $('fDate').value, categoryId: $('fCat').value, amount: $('fAmt').value, note: $('fNote').value };
-  run(btn, async () => {
-    const { expense } = await api('addExpense', data);
-    state.expenses.push(normExpense(expense));
-    $('fAmt').value = '';
-    $('fNote').value = '';
+  if (!data.categoryId) return status('Add a category first', true);
+  const temp = { ...data, id: tmpId(), amount: Number(data.amount), createdAt: new Date().toISOString(), pending: true };
+  state.expenses.push(temp);
+  $('fAmt').value = '';
+  $('fNote').value = '';
+  status(`✓ Saved ${fmtAmt(data.amount)}`);
+  render();
+  enqueue(async () => {
+    const { expense } = await api('addExpense', { ...data, categoryId: idMap[data.categoryId] || data.categoryId });
+    Object.assign(temp, normExpense(expense), { pending: false });
     render();
-  }, `✓ Saved ${fmtAmt(data.amount)}`);
+  }, () => { state.expenses = state.expenses.filter(x => x !== temp); });
 });
 
 $('catForm').addEventListener('submit', e => {
   e.preventDefault();
-  const btn = e.submitter;
-  run(btn, async () => {
-    const { category } = await api('addCategory', { name: $('newCat').value });
-    state.categories.push(category);
-    $('newCat').value = '';
+  const name = $('newCat').value.trim();
+  if (state.categories.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+    return status(`Category "${name}" already exists`, true);
+  }
+  const temp = { id: tmpId(), name, createdAt: new Date().toISOString(), pending: true };
+  state.categories.push(temp);
+  $('newCat').value = '';
+  status('✓ Category added');
+  render();
+  enqueue(async () => {
+    const { category } = await api('addCategory', { name });
+    idMap[temp.id] = category.id;
+    // Point any expenses added meanwhile at the real id.
+    state.expenses.forEach(x => { if (x.categoryId === temp.id) x.categoryId = category.id; });
+    Object.assign(temp, category, { pending: false });
     render();
-  }, '✓ Category added');
+  }, () => { state.categories = state.categories.filter(c => c !== temp); });
 });
 
 $('catList').addEventListener('click', e => {
   const id = e.target.dataset.cat;
   if (!id) return;
+  if (state.expenses.some(x => x.categoryId === id)) return status('Category has expenses. Delete those first.', true);
   if (!confirm(`Delete category "${catName(id)}"?`)) return;
-  run(e.target, async () => {
-    await api('deleteCategory', { id });
-    state.categories = state.categories.filter(c => c.id !== id);
-    render();
-  }, '✓ Category deleted');
+  const cat = state.categories.find(c => c.id === id);
+  state.categories = state.categories.filter(c => c !== cat);
+  status('✓ Category deleted');
+  render();
+  enqueue(() => api('deleteCategory', { id }), () => { state.categories.push(cat); });
 });
 
 function onDeleteExpense(e) {
@@ -186,11 +257,10 @@ function onDeleteExpense(e) {
   const x = state.expenses.find(x => x.id === id);
   const what = `${fmtDay(x.date)} · ${catName(x.categoryId)} · ${fmtAmt(x.amount)}${x.note ? ` (${x.note})` : ''}`;
   if (!confirm(`Delete this expense?\n\n${what}`)) return;
-  run(e.target, async () => {
-    await api('deleteExpense', { id });
-    state.expenses = state.expenses.filter(x => x.id !== id);
-    render();
-  }, '✓ Expense deleted');
+  state.expenses = state.expenses.filter(y => y !== x);
+  status('✓ Expense deleted');
+  render();
+  enqueue(() => api('deleteExpense', { id }), () => { state.expenses.push(x); });
 }
 $('expList').addEventListener('click', onDeleteExpense);
 $('dayList').addEventListener('click', onDeleteExpense);
@@ -215,8 +285,7 @@ $('setForm').addEventListener('submit', e => {
     const d = await api('list', {}, url, token);
     localStorage.setItem('apiUrl', url);
     localStorage.setItem('apiToken', token);
-    state.categories = d.categories;
-    state.expenses = d.expenses.map(normExpense);
+    setData(d);
     render();
   }, '✓ Connected');
 });
@@ -231,6 +300,7 @@ $('rFrom').value = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
 $('rTo').value = isoDate(today);
 $('sUrl').value = cfg.url;
 $('sToken').value = cfg.token;
+loadCache();
 show('add');
 load();
 

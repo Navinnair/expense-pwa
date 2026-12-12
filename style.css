@@ -64,3 +64,13 @@ input, select {
 h3 { margin: 18px 0 0; font-size: 14px; color: var(--muted); font-weight: 600; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
 .item .sub { margin-left: 18px; }
+
+.sync { margin-left: auto; margin-right: 12px; font-size: 12px; font-weight: 400; opacity: .85; }
+.pending { opacity: .55; }
+.skel {
+  display: inline-block; height: 12px; width: 45%; border-radius: 6px;
+  background: linear-gradient(90deg, var(--line) 25%, #f3f4f6 50%, var(--line) 75%);
+  background-size: 200% 100%; animation: shimmer 1.2s infinite;
+}
+.skel.short { width: 20%; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
