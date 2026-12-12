@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <title>Expenses</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span id="title">Expenses</span>
+    <button id="gear" title="Settings" aria-label="Settings">⚙</button>
+  </header>
+
+  <main>
+    <div id="status" class="status"></div>
+
+    <section class="screen" id="add">
+      <form id="addForm">
+        <label for="fDate">Date</label>
+        <input type="date" id="fDate" required>
+        <label for="fCat">Category</label>
+        <select id="fCat" required></select>
+        <label for="fAmt">Amount</label>
+        <input type="number" id="fAmt" placeholder="0.00" step="0.01" min="0.01" inputmode="decimal" required>
+        <label for="fNote">Note</label>
+        <input id="fNote" placeholder="optional">
+        <button class="btn" type="submit">Save</button>
+      </form>
+    </section>
+
+    <section class="screen" id="cats">
+      <form id="catForm" class="row">
+        <input id="newCat" placeholder="New category, e.g. Fuel" required>
+        <button class="btn" type="submit">Add</button>
+      </form>
+      <div class="card" id="catList"></div>
+    </section>
+
+    <section class="screen" id="report">
+      <div class="chips" id="chips">
+        <button data-r="this" class="on">This month</button>
+        <button data-r="last">Last month</button>
+        <button data-r="custom">Custom</button>
+      </div>
+      <div class="row custom" id="customRange" hidden>
+        <input type="date" id="rFrom"><input type="date" id="rTo">
+      </div>
+      <div class="range" id="rangeTxt"></div>
+      <div class="total"><small>Total spent</small><div id="total">0.00</div></div>
+      <div id="bars"></div>
+      <h3>Expenses</h3>
+      <div class="card" id="expList"></div>
+    </section>
+
+    <section class="screen" id="settings">
+      <form id="setForm">
+        <label for="sUrl">Apps Script URL</label>
+        <input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" required>
+        <label for="sToken">Token</label>
+        <input id="sToken" type="password" required>
+        <button class="btn" type="submit">Save &amp; test</button>
+      </form>
+      <p class="sub">Saved only in this browser. See README for setup.</p>
+    </section>
+  </main>
+
+  <nav>
+    <button data-s="add">Add</button>
+    <button data-s="cats">Categories</button>
+    <button data-s="report">Report</button>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>
