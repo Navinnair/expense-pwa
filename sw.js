@@ -1,5 +1,5 @@
 // Caches the app shell only. API calls (POST to Apps Script) always hit the network.
-const CACHE = 'expenses-v5';
+const CACHE = 'expenses-v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -13,11 +13,14 @@ self.addEventListener('activate', e => {
 });
 
 // Network first for the shell so updates show up; cache is the fallback.
+// cache: 'no-cache' makes the browser check GitHub Pages every time instead of
+// using its HTTP cache (up to 10 min old). Fetch by URL: a navigate-mode Request
+// can't be re-used with options.
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request.url, { cache: 'no-cache' })
       .then(res => {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy));
