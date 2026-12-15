@@ -43,6 +43,7 @@ input, select {
 .card { background: var(--card); border-radius: 12px; padding: 4px 14px; margin-top: 14px; }
 .item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .item:last-child { border-bottom: 0; }
+.dayHead { font-weight: 600; font-size: 14px; color: var(--muted); padding-top: 16px; }
 .del { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 15px; padding: 4px; }
 .chips { display: flex; gap: 6px; }
 .chips button {
@@ -54,7 +55,8 @@ input, select {
 .total { background: var(--card); border-radius: 12px; padding: 16px; text-align: center; }
 .total small { color: var(--muted); }
 .total div { font-size: 28px; font-weight: 700; }
-.bar { margin: 12px 0; }
+.bar { margin: 12px 0; cursor: pointer; }
+.bar.off { opacity: .35; }
 .bar .top { display: flex; justify-content: space-between; font-size: 14px; }
 .bar .track { height: 10px; background: var(--line); border-radius: 6px; margin-top: 4px; }
 .bar .fill { height: 100%; background: var(--accent); border-radius: 6px; }

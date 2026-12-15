@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const state = { categories: [], expenses: [], range: 'this', loaded: false };
+const state = { categories: [], expenses: [], range: 'this', loaded: false, catFilter: null };
 
 // Last data from the Sheet, kept in the browser so the app opens instantly.
 function saveCache() {
@@ -148,12 +148,25 @@ function render() {
   inRange.forEach(x => { byCat[x.categoryId] = (byCat[x.categoryId] || 0) + Number(x.amount); });
   $('bars').innerHTML = Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([id, amt]) => {
     const pct = Math.round(amt / total * 100);
-    return `<div class="bar"><div class="top"><span>${dot(id)}${esc(catName(id))}</span><span>${fmtAmt(amt)} <span class="sub">${pct}%</span></span></div><div class="track"><div class="fill" style="width:${pct}%;background:${catColor(id)}"></div></div></div>`;
+    const off = state.catFilter && state.catFilter !== id ? ' off' : '';
+    return `<div class="bar${off}" data-bar="${esc(id)}"><div class="top"><span>${dot(id)}${esc(catName(id))}</span><span>${fmtAmt(amt)} <span class="sub">${pct}%</span></span></div><div class="track"><div class="fill" style="width:${pct}%;background:${catColor(id)}"></div></div></div>`;
   }).join('');
 
-  $('expList').innerHTML = inRange.map(x =>
-    `<div class="item${x.pending ? ' pending' : ''}"><div>${dot(x.categoryId)}${fmtDay(x.date)} · ${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
-    `<div>${fmtAmt(x.amount)} ${delBtn('exp', x)}</div></div>`
+  // Tapping a category bar shows only that category's items; tap again to clear.
+  if (state.catFilter && !byCat[state.catFilter]) state.catFilter = null;
+  const shown = state.catFilter ? inRange.filter(x => x.categoryId === state.catFilter) : inRange;
+  $('expTitle').textContent = state.catFilter ? `Expenses · ${catName(state.catFilter)} (tap bar again to show all)` : 'Expenses';
+
+  // Group by day (newest first), with a header showing the day's total.
+  const byDay = {};
+  shown.forEach(x => { (byDay[x.date] ||= []).push(x); });
+  $('expList').innerHTML = Object.entries(byDay).map(([day, items]) =>
+    `<div class="item dayHead"><span>${parseDate(day).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short' })}</span>` +
+    `<span>${fmtAmt(items.reduce((t, x) => t + Number(x.amount), 0))}</span></div>` +
+    items.map(x =>
+      `<div class="item${x.pending ? ' pending' : ''}"><div>${dot(x.categoryId)}${esc(catName(x.categoryId))}<div class="sub">${esc(x.note) || '&nbsp;'}</div></div>` +
+      `<div>${fmtAmt(x.amount)} ${delBtn('exp', x)}</div></div>`
+    ).join('')
   ).join('') || '<div class="item sub">No expenses in this range</div>';
 
   renderDay();
@@ -272,6 +285,12 @@ $('chips').addEventListener('click', e => {
   state.range = r;
   document.querySelectorAll('#chips button').forEach(b => b.classList.toggle('on', b === e.target));
   $('customRange').hidden = r !== 'custom';
+  render();
+});
+$('bars').addEventListener('click', e => {
+  const bar = e.target.closest('[data-bar]');
+  if (!bar) return;
+  state.catFilter = state.catFilter === bar.dataset.bar ? null : bar.dataset.bar;
   render();
 });
 $('rFrom').addEventListener('change', render);
