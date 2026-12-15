@@ -15,7 +15,7 @@ Live: https://navinnair.github.io/expense-pwa/
    - Who has access: **Anyone**
    - Click Deploy, allow the permissions, copy the **Web app URL** (ends in `/exec`).
 
-The `Categories` and `Expenses` tabs are created automatically on first use.
+The `Categories`, `Expenses` and `Todos` tabs are created automatically on first use.
 
 ### 2. App
 1. Open the live URL on your phone or computer.

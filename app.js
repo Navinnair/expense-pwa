@@ -1,17 +1,17 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const state = { categories: [], expenses: [], range: 'this', loaded: false, catFilter: null };
+const state = { categories: [], expenses: [], todos: [], range: 'this', loaded: false, catFilter: null, showEarlier: false };
 
 // Last data from the Sheet, kept in the browser so the app opens instantly.
 function saveCache() {
   const clean = arr => arr.filter(x => !x.pending);
-  localStorage.setItem('cache', JSON.stringify({ categories: clean(state.categories), expenses: clean(state.expenses) }));
+  localStorage.setItem('cache', JSON.stringify({ categories: clean(state.categories), expenses: clean(state.expenses), todos: clean(state.todos) }));
 }
 function loadCache() {
   try {
     const c = JSON.parse(localStorage.getItem('cache'));
-    if (c) { state.categories = c.categories; state.expenses = c.expenses; state.loaded = true; }
+    if (c) { state.categories = c.categories; state.expenses = c.expenses; state.todos = c.todos || []; state.loaded = true; }
   } catch { /* ignore broken cache */ }
 }
 
@@ -47,6 +47,8 @@ function normDate(v) {
   return isNaN(d) ? String(v) : isoDate(typeof v === 'number' ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : d);
 }
 const normExpense = x => ({ ...x, date: normDate(x.date) });
+const normTodo = t => ({ ...t, date: normDate(t.date), done: t.done === true || t.done === 'TRUE' });
+const shiftDay = (s, n) => { const d = parseDate(s); d.setDate(d.getDate() + n); return isoDate(d); };
 const fmtAmt = n => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtDay = s => parseDate(s).toLocaleDateString(undefined, { day: '2-digit', month: 'short' });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -83,7 +85,7 @@ async function run(btn, fn, okMsg) {
 function show(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.s === id));
-  $('title').textContent = id === 'settings' ? 'Settings' : 'Expenses';
+  $('title').textContent = { settings: 'Settings', todo: 'Todo' }[id] || 'Expenses';
   status('');
   render();
 }
@@ -117,7 +119,7 @@ const skeleton = n => Array.from({ length: n }, () => '<div class="item"><span c
 
 function render() {
   if (!state.loaded) {
-    ['catList', 'expList', 'dayList'].forEach(id => { $(id).innerHTML = skeleton(3); });
+    ['catList', 'expList', 'dayList', 'todoList'].forEach(id => { $(id).innerHTML = skeleton(3); });
     $('fCat').innerHTML = '<option value="">Loading…</option>';
     return;
   }
@@ -170,6 +172,37 @@ function render() {
   ).join('') || '<div class="item sub">No expenses in this range</div>';
 
   renderDay();
+  renderTodos();
+}
+
+// ---------- todos ----------
+const todoRow = (t, showDate) =>
+  `<div class="item todo${t.done ? ' done' : ''}${t.pending ? ' pending' : ''}" data-todo="${esc(t.id)}">` +
+  `<span class="tick">${t.done ? '✓' : ''}</span><span class="txt">${esc(t.text)}</span>` +
+  (showDate ? `<span class="odate">${fmtDay(t.date)}</span>` : '') + delBtn('del-todo', t) + '</div>';
+
+function renderTodos() {
+  const day = $('tDate').value;
+  if (!day || !state.loaded) return;
+  const today = isoDate(new Date());
+  const rel = { [today]: 'Today · ', [shiftDay(today, -1)]: 'Yesterday · ', [shiftDay(today, 1)]: 'Tomorrow · ' }[day] || '';
+  $('tLabel').textContent = rel + parseDate(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  // Open tasks first, then done; each in the order they were added.
+  const items = state.todos.filter(t => t.date === day)
+    .sort((a, b) => a.done - b.done || String(a.createdAt).localeCompare(String(b.createdAt)));
+  const done = items.filter(t => t.done).length;
+  $('progTxt').textContent = items.length ? `${done} of ${items.length} done` : '';
+  $('progBar').style.width = items.length ? `${done / items.length * 100}%` : '0';
+  $('todoList').innerHTML = items.map(t => todoRow(t)).join('') || '<div class="item sub">Nothing planned. Add a task above.</div>';
+
+  // Unfinished tasks from past days, shown only on today's list.
+  const old = state.todos.filter(t => !t.done && t.date < today).sort((a, b) => b.date.localeCompare(a.date));
+  const showLink = day === today && old.length > 0;
+  $('earlier').hidden = !showLink;
+  $('earlier').textContent = state.showEarlier ? 'Hide unfinished from earlier' : `${old.length} unfinished from earlier`;
+  $('earlierList').hidden = !(showLink && state.showEarlier);
+  $('earlierList').innerHTML = old.map(t => todoRow(t, true)).join('');
 }
 
 // Expenses for the date picked on the Add screen.
@@ -193,6 +226,7 @@ function renderDay() {
 function setData(d) {
   state.categories = d.categories;
   state.expenses = d.expenses.map(normExpense);
+  state.todos = (d.todos || []).map(normTodo);
   state.loaded = true;
   saveCache();
 }
@@ -279,6 +313,44 @@ $('expList').addEventListener('click', onDeleteExpense);
 $('dayList').addEventListener('click', onDeleteExpense);
 $('fDate').addEventListener('change', renderDay);
 
+$('todoForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const data = { date: $('tDate').value, text: $('tText').value.trim() };
+  if (!data.text) return;
+  const temp = { ...data, id: tmpId(), done: false, createdAt: new Date().toISOString(), pending: true };
+  state.todos.push(temp);
+  $('tText').value = '';
+  render();
+  enqueue(async () => {
+    const { todo } = await api('addTodo', data);
+    Object.assign(temp, normTodo(todo), { pending: false });
+    render();
+  }, () => { state.todos = state.todos.filter(t => t !== temp); });
+});
+
+function onTodoClick(e) {
+  const row = e.target.closest('[data-todo]');
+  if (!row) return;
+  const t = state.todos.find(t => t.id === row.dataset.todo);
+  if (!t || t.pending) return;
+  if (e.target.closest('[data-del-todo]')) {
+    if (!confirm(`Delete this task?\n\n${t.text}`)) return;
+    state.todos = state.todos.filter(x => x !== t);
+    render();
+    enqueue(() => api('deleteTodo', { id: t.id }), () => { state.todos.push(t); });
+    return;
+  }
+  t.done = !t.done;
+  render();
+  enqueue(() => api('setTodoDone', { id: t.id, done: t.done }), () => { t.done = !t.done; });
+}
+$('todoList').addEventListener('click', onTodoClick);
+$('earlierList').addEventListener('click', onTodoClick);
+$('earlier').addEventListener('click', () => { state.showEarlier = !state.showEarlier; renderTodos(); });
+$('tDate').addEventListener('change', renderTodos);
+$('tPrev').addEventListener('click', () => { $('tDate').value = shiftDay($('tDate').value || isoDate(new Date()), -1); renderTodos(); });
+$('tNext').addEventListener('click', () => { $('tDate').value = shiftDay($('tDate').value || isoDate(new Date()), 1); renderTodos(); });
+
 $('chips').addEventListener('click', e => {
   const r = e.target.dataset.r;
   if (!r) return;
@@ -315,6 +387,7 @@ $('gear').addEventListener('click', () => show('settings'));
 // ---------- init ----------
 const today = new Date();
 $('fDate').value = isoDate(today);
+$('tDate').value = isoDate(today);
 $('rFrom').value = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
 $('rTo').value = isoDate(today);
 $('sUrl').value = cfg.url;

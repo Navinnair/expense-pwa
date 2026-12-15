@@ -36,12 +36,22 @@
       <div class="card" id="dayList"></div>
     </section>
 
-    <section class="screen" id="cats">
-      <form id="catForm" class="row">
-        <input id="newCat" placeholder="New category, e.g. Fuel" required>
+    <section class="screen" id="todo">
+      <div class="dnav">
+        <button type="button" id="tPrev" aria-label="Previous day">‹</button>
+        <input type="date" id="tDate" required>
+        <button type="button" id="tNext" aria-label="Next day">›</button>
+      </div>
+      <div class="dlabel" id="tLabel"></div>
+      <form id="todoForm" class="row">
+        <input id="tText" placeholder="New task…" autocomplete="off" required>
         <button class="btn" type="submit">Add</button>
       </form>
-      <div class="card" id="catList"></div>
+      <button type="button" class="earlier" id="earlier" hidden></button>
+      <div class="card" id="earlierList" hidden></div>
+      <div class="prog sub" id="progTxt"></div>
+      <div class="pbar"><div id="progBar"></div></div>
+      <div class="card" id="todoList"></div>
     </section>
 
     <section class="screen" id="report">
@@ -61,6 +71,14 @@
     </section>
 
     <section class="screen" id="settings">
+      <h3 class="first">Categories</h3>
+      <form id="catForm" class="row">
+        <input id="newCat" placeholder="New category, e.g. Fuel" required>
+        <button class="btn" type="submit">Add</button>
+      </form>
+      <div class="card" id="catList"></div>
+
+      <h3>Connection</h3>
       <form id="setForm">
         <label for="sUrl">Apps Script URL</label>
         <input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" required>
@@ -74,7 +92,7 @@
 
   <nav>
     <button data-s="add">Add</button>
-    <button data-s="cats">Categories</button>
+    <button data-s="todo">Todo</button>
     <button data-s="report">Report</button>
   </nav>
 

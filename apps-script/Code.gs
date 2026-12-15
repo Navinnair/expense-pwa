@@ -8,6 +8,7 @@
 const SHEETS = {
   Categories: ['id', 'name', 'createdAt'],
   Expenses: ['id', 'date', 'categoryId', 'amount', 'note', 'createdAt'],
+  Todos: ['id', 'date', 'text', 'done', 'createdAt'],
 };
 
 function doGet() {
@@ -37,6 +38,9 @@ function doPost(e) {
         case 'deleteCategory': return json(deleteCategory(data));
         case 'addExpense': return json(addExpense(data));
         case 'deleteExpense': return json(deleteExpense(data));
+        case 'addTodo': return json(addTodo(data));
+        case 'setTodoDone': return json(setTodoDone(data));
+        case 'deleteTodo': return json(deleteTodo(data));
         default: return json({ error: 'Unknown action: ' + req.action });
       }
     } finally {
@@ -48,7 +52,7 @@ function doPost(e) {
 }
 
 function list() {
-  return { categories: rows('Categories'), expenses: rows('Expenses') };
+  return { categories: rows('Categories'), expenses: rows('Expenses'), todos: rows('Todos') };
 }
 
 function addCategory(d) {
@@ -92,6 +96,28 @@ function deleteExpense(d) {
   return { ok: true };
 }
 
+function addTodo(d) {
+  const date = String(d.date || '');
+  const text = String(d.text || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Date must be YYYY-MM-DD');
+  if (!text) throw new Error('Task text is required');
+  const todo = { id: Utilities.getUuid(), date: date, text: text, done: false, createdAt: new Date().toISOString() };
+  append('Todos', todo);
+  return { todo: todo };
+}
+
+function setTodoDone(d) {
+  const sh = sheet('Todos');
+  const r = findRow(sh, d.id);
+  sh.getRange(r, SHEETS.Todos.indexOf('done') + 1).setValue(d.done === true);
+  return { ok: true };
+}
+
+function deleteTodo(d) {
+  removeRow('Todos', d.id);
+  return { ok: true };
+}
+
 // ---- helpers ----
 
 function sheet(name) {
@@ -102,7 +128,7 @@ function sheet(name) {
     sh.appendRow(SHEETS[name]);
     sh.setFrozenRows(1);
     // Keep the date column as plain text so Sheets doesn't convert it.
-    if (name === 'Expenses') sh.getRange('B:B').setNumberFormat('@');
+    if (name === 'Expenses' || name === 'Todos') sh.getRange('B:B').setNumberFormat('@');
   }
   return sh;
 }
@@ -127,16 +153,18 @@ function append(name, obj) {
   sheet(name).appendRow(SHEETS[name].map(h => obj[h]));
 }
 
-function removeRow(name, id) {
-  const sh = sheet(name);
+// Returns the 1-based sheet row holding this id.
+function findRow(sh, id) {
   const ids = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
   for (let i = 1; i < ids.length; i++) {
-    if (ids[i][0] === id) {
-      sh.deleteRow(i + 1);
-      return;
-    }
+    if (ids[i][0] === id) return i + 1;
   }
   throw new Error('Not found');
+}
+
+function removeRow(name, id) {
+  const sh = sheet(name);
+  sh.deleteRow(findRow(sh, id));
 }
 
 function json(obj) {
